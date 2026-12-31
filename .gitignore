@@ -1,0 +1,13 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+/android/
+.idea/
+*.iml
+# dane Firebase trzymamy wyłącznie w sekrecie GitHub
+google-services.json
+*.jks
+*.keystore

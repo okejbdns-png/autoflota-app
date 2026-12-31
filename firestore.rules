@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Dostęp ma wyłącznie rodzina o kluczu z poniższej listy (zamień
+    // TWOJ_KLUCZ_RODZINY na swój klucz, zostaw apostrofy), i tylko do
+    // pięciu znanych kolekcji. Reszta bazy jest całkowicie zamknięta.
+    // Te reguły NIE mają daty wygaśnięcia.
+    match /families/{familyId}/{collection}/{docId} {
+
+      allow read, delete: if familyId in ['TWOJ_KLUCZ_RODZINY']
+        && collection in ['vehicles', 'parts', 'services', 'fuel', 'meta'];
+
+      allow create, update: if familyId in ['TWOJ_KLUCZ_RODZINY']
+        && collection in ['vehicles', 'parts', 'services', 'fuel', 'meta']
+        && docId.size() <= 60
+        && request.resource.data.size() <= 60;
+    }
+  }
+}
