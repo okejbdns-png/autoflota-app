@@ -1,0 +1,65 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    // Wtyczka Flutter musi być zastosowana po wtyczkach Android i Kotlin.
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+// Stały klucz podpisu (tworzony raz przez workflow) - dzięki niemu Android
+// pozwala instalować kolejne wersje "na wierzch" bez odinstalowywania.
+def keystorePath = System.getenv("KEYSTORE_PATH")
+
+android {
+    namespace = "pl.autoflota.autoflota"
+    compileSdk = 35
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+        // wymagane przez flutter_local_notifications
+        coreLibraryDesugaringEnabled true
+    }
+
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_1_8
+    }
+
+    defaultConfig {
+        applicationId = "pl.autoflota.autoflota"
+        minSdk = 23
+        targetSdk = 34
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+        multiDexEnabled true
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath != null) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias "autoflota"
+                keyPassword System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = keystorePath != null ? signingConfigs.release : signingConfigs.debug
+            // bez minifikacji (flutter_local_notifications bywa wrażliwy na R8)
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
+    implementation 'androidx.core:core:1.13.1'
+}
