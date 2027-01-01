@@ -1,0 +1,107 @@
+name: Zbuduj i wydaj aplikację
+
+# Uruchamiasz ręcznie: Actions -> "Zbuduj i wydaj aplikację" -> Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wydanie
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      GS_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sprawdź sekrety
+        run: |
+          if [ -z "$GS_JSON" ]; then
+            echo "::error::Brak sekretu GOOGLE_SERVICES_JSON (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+          if [ "${#SIGNING_PASSPHRASE}" -lt 20 ]; then
+            echo "::error::Sekret SIGNING_PASSPHRASE jest pusty lub krótszy niż 20 znaków."
+            exit 1
+          fi
+          if [ -f google-services.json ]; then
+            echo "::warning::W repozytorium leży plik google-services.json - usuń go (dane Firebase trzymamy w sekrecie)."
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+
+      - name: Klucz podpisu aplikacji (tworzony raz, przechowywany zaszyfrowany)
+        run: |
+          mkdir -p signing
+          if [ ! -f signing/upload.jks.gpg ]; then
+            echo "Pierwsze wydanie - tworzę stały klucz podpisu."
+            keytool -genkeypair -noprompt \
+              -keystore "$RUNNER_TEMP/upload.jks" \
+              -storepass "$SIGNING_PASSPHRASE" -keypass "$SIGNING_PASSPHRASE" \
+              -alias autoflota -keyalg RSA -keysize 2048 -validity 36500 \
+              -dname "CN=AutoFlota, OU=Rodzina, O=AutoFlota, C=PL"
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$SIGNING_PASSPHRASE" \
+              --symmetric --cipher-algo AES256 \
+              -o signing/upload.jks.gpg "$RUNNER_TEMP/upload.jks"
+            git config user.name "autoflota-bot"
+            git config user.email "autoflota-bot@users.noreply.github.com"
+            git add signing/upload.jks.gpg
+            git commit -m "Dodaj zaszyfrowany klucz podpisu aplikacji"
+            git push origin HEAD:${{ github.ref_name }}
+          else
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$SIGNING_PASSPHRASE" \
+              -o "$RUNNER_TEMP/upload.jks" -d signing/upload.jks.gpg
+          fi
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$SIGNING_PASSPHRASE" >> "$GITHUB_ENV"
+
+      - name: Konfiguracja (dane Firebase, numer wersji)
+        run: |
+          printf '%s' "$GS_JSON" > google-services.json
+          python3 tools/gen_config.py
+          rm -f google-services.json
+
+      - name: Wygeneruj szkielet projektu Android
+        run: |
+          flutter create --org pl.autoflota --project-name autoflota --platforms=android /tmp/scaffold
+          rm -rf android
+          cp -r /tmp/scaffold/android android
+          cp -r android_overlay/. android/
+          echo "android.suppressUnsupportedCompileSdk=35" >> android/gradle.properties
+
+      - name: Pobierz pakiety
+        run: flutter pub get
+
+      - name: Zbuduj APK
+        run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=2.1.${{ github.run_number }}
+
+      - name: Przygotuj plik wydania
+        run: cp build/app/outputs/flutter-apk/app-release.apk AutoFlota.apk
+
+      - name: Opublikuj wydanie
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.1.${{ github.run_number }}
+          name: AutoFlota 2.1.${{ github.run_number }}
+          files: AutoFlota.apk
+          make_latest: true
+          body: |
+            Plik AutoFlota.apk. Telefony z aplikacją pokażą baner „Dostępna nowa wersja”
+            i zaktualizują się jednym dotknięciem.
